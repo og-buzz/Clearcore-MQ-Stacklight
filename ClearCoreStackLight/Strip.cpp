@@ -78,7 +78,7 @@ bool read_index(const char*& p, int* out) {
 bool layout_parse(const char* text, int pixels, Layout* L, char* err, size_t cap) {
   if (pixels < 0) pixels = 0;
   if (pixels > kStripMaxPixels) pixels = kStripMaxPixels;
-  for (int i = 0; i < kStripMaxPixels; i++) L->pos[i] = -1;
+  for (int i = 0; i < kStripMaxPixels; i++) L->pos[i] = -1, L->leg[i] = 0;
   L->positions = 0;
   L->wrap = false;
   if (!*text || word(text, "line") || word(text, "ring")) {
@@ -89,13 +89,17 @@ bool layout_parse(const char* text, int pixels, Layout* L, char* err, size_t cap
   }
   if (word(text, "fold")) {
     const int half = (pixels + 1) / 2;
-    for (int i = 0; i < pixels; i++) L->pos[i] = (int16_t)(i < half ? i : pixels - 1 - i);
+    for (int i = 0; i < pixels; i++) {
+      L->pos[i] = (int16_t)(i < half ? i : pixels - 1 - i);
+      L->leg[i] = i < half ? 0 : 1;
+    }
     L->positions = half;
     return true;
   }
   // A map: legs separated by '|', each a ','-separated list of ranges a-b (either direction) or single pixels.
   const char* p = text;
   int position = 0;
+  uint8_t leg = 0;
   while (true) {
     while (*p == ' ') p++;
     int a, b;
@@ -120,6 +124,7 @@ bool layout_parse(const char* text, int pixels, Layout* L, char* err, size_t cap
         if (err && cap) snprintf(err, cap, "strip_layout: pixel %d is in the map twice", k);
         return false;
       }
+      L->leg[k] = leg;
       L->pos[k] = (int16_t)position++;
       if (position > L->positions) L->positions = position;
       if (k == b) break;
@@ -130,6 +135,7 @@ bool layout_parse(const char* text, int pixels, Layout* L, char* err, size_t cap
     } else if (*p == '|') {
       p++;
       position = 0;  // the next leg lies beside the first
+      if (leg < 255) leg++;
     } else if (*p == '\0') {
       return true;
     } else {
@@ -232,15 +238,19 @@ void strip_render(const State& s, const Timing& t, uint32_t now, const Layout& L
   for (int k = 0; k < s.fx_count; k++) {
     const EffectSpec& e = s.fx[k];
     if (!e.physical) continue;
-    static int16_t idx[kStripMaxPixels];
+    static int16_t idx[kStripMaxPixels], gpos[kStripMaxPixels];
+    static uint8_t gleg[kStripMaxPixels];
     int m = 0;
     const int step = e.first <= e.last ? 1 : -1;
     for (int p = e.first;; p += step) {
-      if (p < pixels && s.px_fx[p] == k + 1) idx[m++] = (int16_t)p;
+      if (p < pixels && s.px_fx[p] == k + 1) {
+        gpos[m] = L.pos[p], gleg[m] = L.leg[p];  // the layout's geometry, for effects that need it (BULBS' snow)
+        idx[m++] = (int16_t)p;
+      }
       if (p == e.last) break;
     }
     if (!m) continue;
-    effect_render(e, &fx->st[k], m, false, now, tmp);
+    effect_render(e, &fx->st[k], m, false, now, tmp, gpos, gleg);
     for (int j = 0; j < m; j++) put(out + (size_t)idx[j] * kStripChannels, tmp[j], order);
   }
 }

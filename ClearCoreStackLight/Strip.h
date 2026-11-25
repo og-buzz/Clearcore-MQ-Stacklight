@@ -68,6 +68,7 @@ void strip_pulses(const StripTiming& t, int ns[4]);
 //          beside the first, from position 0 again. Pixels not in the map stay dark.
 struct Layout {
   int16_t pos[kStripMaxPixels];  // position of each physical pixel, -1 = none
+  uint8_t leg[kStripMaxPixels];  // which leg ('|' in a map, fold's second half) each physical pixel is on, 0 first
   int positions;
   bool wrap;
 };

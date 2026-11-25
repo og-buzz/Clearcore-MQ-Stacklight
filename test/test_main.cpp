@@ -1,5 +1,6 @@
 // Host tests for the parts of ClearCoreStackLight that don't touch hardware.
 // Build and run: make -C test
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -578,7 +579,7 @@ static void test_effects() {
         const bool spark = out[p][3] || prev[p][3];
         for (int c = 0; c < 3; c++) {
           if (ms && !spark) worst = abs(out[p][c] - prev[p][c]) > worst ? abs(out[p][c] - prev[p][c]) : worst;
-          if (p % 2 == 0 && p + 1 < 41 && !out[p][3] && !out[p + 1][3]) CHECK(out[p][c] == out[p + 1][c]);
+          if (ms < 7000 && p % 2 == 0 && p + 1 < 41) CHECK(out[p][c] == out[p + 1][c]);  // before the first flake
         }
         if (out[p][0] == 0 && out[p][1] == 0 && out[p][2] == 255) seen[p / 2] |= 1;  // blue
         if (out[p][0] == 255 && out[p][1] == 0 && out[p][2] == 0) seen[p / 2] |= 2;   // red
@@ -620,13 +621,13 @@ static void test_effects() {
     }
   }
   {
-    // BULBS snowflake: the first one about kBulbFlakeFirstMs in, then more; each drifts from the last position to
-    // the first, never back up, and leaves no trace.
+    // BULBS snowflake, without geometry (position = index): the first one about kBulbFlakeFirstMs in, then more;
+    // each falls from the last position to the first, never back up, faster as it goes (gravity).
     CHECK(parse_command("PIX[0-40]=BULBS,8", 17, &st, err, sizeof err));
     effect_reset(&es, 3);
-    int flakes = 0, last_head = -1, first_seen = -1;
+    int flakes = 0, last_head = -1, first_seen = -1, at_top = -1, at_mid = -1, at_bottom = -1;
     bool moving_up = false;
-    for (uint32_t ms = 1000; ms < 200000; ms += 20) {
+    for (uint32_t ms = 1000; ms < 200000; ms += 10) {
       effect_render(st.fx[0], &es, 41, false, ms, out);
       int head = -1, best = 0;
       for (int p = 0; p < 41; p++)
@@ -636,13 +637,71 @@ static void test_effects() {
         flakes++;
         if (first_seen < 0) first_seen = (int)ms;
       }
+      if (flakes == 1 && head == 39 && at_top < 0) at_top = (int)ms;
+      if (flakes == 1 && head == 20 && at_mid < 0) at_mid = (int)ms;
+      if (flakes == 1 && head == 1 && at_bottom < 0) at_bottom = (int)ms;
       if (head >= 0 && last_head >= 0 && head > last_head) moving_up = true;
       last_head = head;
     }
-    if (flakes < 3 || moving_up) fprintf(stderr, "BULBS flakes %d, first at %d ms, moving up %d\n", flakes, first_seen, moving_up);
+    if (flakes < 3 || moving_up || !(at_mid - at_top > 2 * (at_bottom - at_mid) / 3))
+      fprintf(stderr, "BULBS flakes %d, first at %d ms, moving up %d, top %d mid %d bottom %d\n", flakes, first_seen,
+              moving_up, at_top, at_mid, at_bottom);
     CHECK(flakes >= 3 && flakes <= 7);  // 200 s: one at ~9 s, then every 30..60 s
-    CHECK(first_seen >= 9000 && first_seen < 11000);
+    CHECK(first_seen >= 9000 && first_seen < 10000);
     CHECK(!moving_up);
+    CHECK(at_top > 0 && at_mid > at_top && at_bottom > at_mid);
+    CHECK(at_mid - at_top > at_bottom - at_mid);  // the top half takes longer: it accelerates
+  }
+  {
+    // BULBS snowflake on the HQ strip's layout (two legs side by side, 0-19 and 38-20, and a stub 39-40): it falls
+    // toward position 0 on both legs' terms, slanting from one leg to the other, never on the stub; every position
+    // it passes turns a random colour for kBulbTintMs.
+    static Layout L;
+    CHECK(layout_parse("0-19|38-20|39-40", 41, &L, err, sizeof err));
+    CHECK(L.leg[0] == 0 && L.leg[19] == 0 && L.leg[20] == 1 && L.leg[38] == 1 && L.leg[39] == 2 && L.pos[38] == 0);
+    CHECK(parse_command("PIX[0-40]=BULBS,8", 17, &st, err, sizeof err));
+    effect_reset(&es, 5);
+    float first_share = -1, last_share = -1;
+    int last_height = 99, tinted_after = -1, tinted_later = -1, stub = 0;
+    bool rising = false;
+    uint32_t ended = 0;
+    for (uint32_t ms = 1000; ms < 20000; ms += 10) {
+      effect_render(st.fx[0], &es, 41, false, ms, out, L.pos, L.leg);
+      float leg0 = 0, leg1 = 0;
+      int height = -1, best = 0;
+      for (int p = 0; p < 41; p++) {
+        if (out[p][4] == 255) continue;  // a spark
+        if (L.leg[p] == 0) leg0 += out[p][4];
+        if (L.leg[p] == 1) leg1 += out[p][4];
+        if (L.leg[p] == 2) stub += out[p][4];
+        if (out[p][4] > best) best = out[p][4], height = L.pos[p];
+      }
+      if (best >= 40) {
+        const float share = leg0 / (leg0 + leg1);
+        if (first_share < 0) first_share = share;
+        last_share = share;
+        if (height > last_height) rising = true;
+        last_height = height;
+      } else if (first_share >= 0 && !ended) {
+        ended = ms;
+        tinted_after = 0;
+        for (int p = 0; p < 41; p++) tinted_after += es.t[p] != 0;
+      }
+      if (ended && ms == ended + 2000) {
+        tinted_later = 0;
+        for (int p = 0; p < 41; p++) tinted_later += es.t[p] != 0;
+      }
+    }
+    if (rising || stub || !(first_share > 0.8f || first_share < 0.2f) || fabsf(first_share - last_share) < 0.6f ||
+        tinted_after < 10 || tinted_later != 0)
+      fprintf(stderr, "BULBS snow on legs: rising %d, stub %d, share %.2f -> %.2f, tinted %d then %d\n", rising, stub,
+              first_share, last_share, tinted_after, tinted_later);
+    CHECK(!rising);
+    CHECK(stub == 0);
+    CHECK(first_share > 0.8f || first_share < 0.2f);   // starts on one leg
+    CHECK(fabsf(first_share - last_share) >= 0.6f);    // and ends mostly on the other
+    CHECK(tinted_after >= 10);                         // a trail of random colours
+    CHECK(tinted_later == 0);                          // faded back into the bulbs
   }
   // Colours and speeds; describe round-trips.
   CHECK(parse_command("STRIP=LASER,GREEN", 17, &st, err, sizeof err) && st.fx[0].ncolors == 1 && st.fx[0].color[0][1] == 1000);

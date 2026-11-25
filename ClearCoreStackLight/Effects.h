@@ -89,14 +89,20 @@ void effect_reset(EffectState* st, uint32_t seed);
 const uint32_t kBulbSparkEveryMs = 20000, kBulbSparkGapMs = 120, kBulbSparkMs = 10;
 const int kBulbSparks = 6;
 // BULBS' snowflake: the first kBulbFlakeFirstMs after the look starts, then every kBulbFlakeGapMs plus up to as much
-// again at random; kBulbFlakeRate positions a second; cool white at kBulbFlakeLevel of 255.
-const uint32_t kBulbFlakeFirstMs = 8000, kBulbFlakeGapMs = 30000;
-const float kBulbFlakeRate = 5.0f, kBulbFlakeLevel = 150.0f;
+// again at random. It falls from the top position to position 0 under kBulbFlakeGravity (positions/s²), drifting
+// from one leg across to another, cool white at kBulbFlakeLevel of 255. Every position it passes turns a random
+// colour that fades back into its bulb over kBulbTintMs.
+const uint32_t kBulbFlakeFirstMs = 8000, kBulbFlakeGapMs = 30000, kBulbTintMs = 1500;
+const float kBulbFlakeGravity = 10.0f, kBulbFlakeLevel = 150.0f;
 
 // Paints `count` positions (relative to the effect's range) for time now_ms into out. wrap: the positions form
 // a closed ring (moving things go round instead of starting over).
+//
+// geo_pos and geo_leg (optional, one per position painted) give the layout's position and leg of each one, so an
+// effect drawn on physical pixels can still follow the strip's shape (BULBS' snowflakes fall down the legs). A
+// position of -1 is outside the layout. Without them, position = index and everything is on one leg.
 void effect_render(const EffectSpec& spec, EffectState* st, int count, bool wrap, uint32_t now_ms,
-                   uint8_t (*out)[kEffectChannels]);
+                   uint8_t (*out)[kEffectChannels], const int16_t* geo_pos = nullptr, const uint8_t* geo_leg = nullptr);
 
 // A named colour (RED, ORANGE, AMBER, YELLOW, GREEN, CYAN, BLUE, PURPLE, MAGENTA, PINK, WARM, COOL, WHITE) or
 // percents "r/g/b[/ww/cw]" into tenths. Returns false if it's neither.

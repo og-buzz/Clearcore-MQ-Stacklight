@@ -323,7 +323,7 @@ void effect_reset(EffectState* st, uint32_t seed) {
 }
 
 void effect_render(const EffectSpec& sp, EffectState* st, int n, bool wrap, uint32_t now,
-                   uint8_t (*out)[kEffectChannels]) {
+                   uint8_t (*out)[kEffectChannels], const int16_t* geo_pos, const uint8_t* geo_leg) {
   if (n <= 0) return;
   if (n > kEffectMaxPositions) n = kEffectMaxPositions;
   const float sf = speed_of(sp);
@@ -723,30 +723,48 @@ void effect_render(const EffectSpec& sp, EffectState* st, int n, bool wrap, uint
     case kBulbsFx: {
       // Old-style holiday bulbs, two positions each, in the fat C7/C9 colours (red, orange, yellow, green, blue,
       // purple). Every bulb holds its colour, then eases into the next one of the cycle, each at its own moment, so
-      // colours drift along the string in soft waves with nothing stepping: a bulb changes colour every 4 s
-      // (SLOW 8 s, FAST 2 s). The colours come from the effect, not from options. The dimmer dims the bulbs only:
-      // every 20 s (on the clock) kBulbSparks random positions flash both whites at 100 % for 10 ms each,
-      // kBulbSparkGapMs apart, each drawn on at least one frame however late the frame comes; now and then a
-      // snowflake drifts down the range.
+      // colours drift along the string in soft waves with nothing stepping: a bulb changes colour every 2 s
+      // (SLOW 4 s, FAST 1 s). The colours come from the effect, not from options. The dimmer dims the bulbs only.
+      // Over them: white sparks every 20 s, and now and then a snowflake falling down the strip's legs (see
+      // Effects.h), which leaves every position it passes a random colour fading back into its bulb.
       static const float kBulb[6][3] = {{255, 0, 0},   {255, 56, 0}, {255, 128, 0},
                                         {0, 255, 0},   {0, 0, 255},  {128, 0, 255}};
       const float dim = (float)sp.level / 1000.0f;
+      // Tints: t[p] = 1 while position p fades from the random hue b[p], a[p] = the 20 ms tick it started on.
+      const uint32_t tick = now / 20, tint_ticks = kBulbTintMs / 20;
       for (int p = 0; p < n; p++) {
         const int b = p / 2;
-        const float u = t * 0.25f * sf + (float)b * 0.37f;
+        const float u = t * 0.5f * sf + (float)b * 0.37f;
         const int i = (int)u;
         float k = clampf((u - (float)i - 0.55f) / 0.45f, 0.0f, 1.0f);  // hold 55 %, fade 45 %
         k = k * k * (3.0f - 2.0f * k);                                  // eased at both ends
         const float* a = kBulb[(i + b) % 6];
         const float* z = kBulb[(i + b + 1) % 6];
+        float c[3] = {a[0] + (z[0] - a[0]) * k, a[1] + (z[1] - a[1]) * k, a[2] + (z[2] - a[2]) * k};
+        if (st->t[p]) {
+          const uint32_t age = (uint32_t)(((tick & 0xFF) - st->a[p]) & 0xFF);
+          if (age >= tint_ticks) {
+            st->t[p] = 0;
+          } else {
+            float f = 1.0f - (float)age / (float)tint_ticks;
+            f = f * f * (3.0f - 2.0f * f);
+            float h[kEffectChannels];
+            hsv(st->b[p] / 255.0f, 1.0f, 1.0f, h);
+            for (int ch = 0; ch < 3; ch++) c[ch] += (h[ch] - c[ch]) * f;
+          }
+        }
         Px x;
-        x.add5((a[0] + (z[0] - a[0]) * k) * dim, (a[1] + (z[1] - a[1]) * k) * dim, (a[2] + (z[2] - a[2]) * k) * dim,
-               0, 0);
+        x.add5(c[0] * dim, c[1] * dim, c[2] * dim, 0, 0);
         x.store(out[p]);
       }
-      // The snowflake: now and then (kBulbFlakeGapMs apart, plus up to as much again at random) a soft cool-white
-      // flake with a short trail drifts from the last position to the first at about kBulbFlakeRate positions a
-      // second, swaying a little. Not dimmed. v[2]: when the next one starts, v[3]: when this one started (-1: none).
+      // The snowflake. v[2]: when the next one starts, v[3]: when this one started (-1: none), v[5]: the leg it
+      // starts on, v[6]: the leg it drifts to. Without geometry, position = index on one leg.
+      int top = 0, legs = 0;
+      for (int p = 0; p < n; p++) {
+        const int pos = geo_pos ? geo_pos[p] : p, leg = geo_leg ? geo_leg[p] : 0;
+        if (pos > top) top = pos;
+        if (pos >= 0 && leg + 1 > legs) legs = leg + 1;
+      }
       if (!st->started) {
         st->v[2] = (int32_t)(now + kBulbFlakeFirstMs);
         st->v[3] = -1;
@@ -754,23 +772,49 @@ void effect_render(const EffectSpec& sp, EffectState* st, int n, bool wrap, uint
       if (st->v[3] < 0 && (int32_t)(now - (uint32_t)st->v[2]) >= 0) {
         st->v[3] = (int32_t)now;
         st->v[2] = (int32_t)(now + kBulbFlakeGapMs + rnd(st) % kBulbFlakeGapMs);
+        // two legs that reach most of the way up (a short stub can't carry a falling flake), in random order
+        int tall[8], m = 0;
+        for (int leg = 0; leg < legs && leg < 255 && m < 8; leg++) {
+          int high = -1;
+          for (int p = 0; p < n; p++)
+            if ((geo_leg ? geo_leg[p] : 0) == leg && (geo_pos ? geo_pos[p] : p) > high) high = geo_pos ? geo_pos[p] : p;
+          if (high * 4 >= top * 3) tall[m++] = leg;
+        }
+        const int from = m ? (int)(rnd(st) % (uint32_t)m) : 0;
+        st->v[5] = m ? tall[from] : 0;
+        st->v[6] = m > 1 ? tall[(from + 1 + (int)(rnd(st) % (uint32_t)(m - 1))) % m] : st->v[5];
       }
       if (st->v[3] >= 0) {
         const float age = (float)(now - (uint32_t)st->v[3]) / 1000.0f;
-        // eased sway: a little faster and slower along the way, never backwards
-        const float x = (float)(n - 1) + 1.5f - age * kBulbFlakeRate - 1.2f * sinf(age * 2.1f);
-        if (x < -4.0f) {
+        const float y = (float)top + 1.0f - 0.5f * kBulbFlakeGravity * age * age;  // height, falling
+        const float speed = kBulbFlakeGravity * age;
+        if (y < -3.0f) {
           st->v[3] = -1;
         } else {
+          // across from the first leg to the second as it falls: a slanted path
+          float s = clampf(((float)top + 1.0f - y) / ((float)top + 1.0f), 0.0f, 1.0f);
+          s = s * s * (3.0f - 2.0f * s);
+          const float trail = 0.6f + 0.12f * speed;  // longer as it speeds up
           for (int p = 0; p < n; p++) {
-            const float d = (float)p - x;  // > 0: above the flake, where its trail is
+            const int pos = geo_pos ? geo_pos[p] : p, leg = geo_leg ? geo_leg[p] : 0;
+            if (pos < 0) continue;
+            const float w = st->v[5] == st->v[6] ? (leg == st->v[5] ? 1.0f : 0.0f)
+                            : leg == st->v[5]     ? 1.0f - s
+                            : leg == st->v[6]     ? s
+                                                  : 0.0f;
+            if (w <= 0.0f) continue;
+            const float d = (float)pos - y;  // > 0: above the flake, where its trail is
             float k = expf(-d * d / 0.45f);
-            if (d > 0.0f) k += 0.35f * expf(-d / 1.2f);
+            if (d > 0.0f) k += 0.35f * expf(-d / trail);
+            k = clampf(k * w, 0.0f, 1.0f);
+            if (fabsf(d) < 0.5f && w >= 0.3f && !st->t[p]) {  // passing through: leave a random colour behind
+              st->t[p] = 1;
+              st->a[p] = (uint8_t)(tick & 0xFF);
+              st->b[p] = rnd8(st);
+            }
             if (k < 0.01f) continue;
-            k = clampf(k, 0.0f, 1.0f);
-            const int cool = out[p][4] + (int)(kBulbFlakeLevel * k), warm = out[p][3] + (int)(0.25f * kBulbFlakeLevel * k);
-            out[p][4] = to8((float)cool);
-            out[p][3] = to8((float)warm);
+            out[p][4] = to8((float)out[p][4] + kBulbFlakeLevel * k);
+            out[p][3] = to8((float)out[p][3] + 0.25f * kBulbFlakeLevel * k);
             out[p][2] = to8((float)out[p][2] + 0.12f * kBulbFlakeLevel * k);  // a touch of icy blue
           }
         }
@@ -781,13 +825,13 @@ void effect_render(const EffectSpec& sp, EffectState* st, int n, bool wrap, uint
       if (!st->started) {  // no burst for the window the look started in
         st->started = true;
         st->v[0] = window;
-        st->v[1] = (1 << kBulbSparks) - 1;
+        st->v[1] = 1 << 30;  // skip this window
       } else if (window != st->v[0]) {
         st->v[0] = window;
         st->v[1] = 0;
         st->v[4] = (int32_t)(rnd(st) & 0xFFFF);  // this window's positions
       }
-      for (int s = 0; s < kBulbSparks; s++) {
+      for (int s = 0; s < kBulbSparks && !(st->v[1] & (1 << 30)); s++) {
         const uint32_t at = (uint32_t)window * kBulbSparkEveryMs + (uint32_t)s * kBulbSparkGapMs;
         if (now < at) continue;
         const bool fresh = now - at < kBulbSparkMs, owed = !(st->v[1] & (1 << s));
