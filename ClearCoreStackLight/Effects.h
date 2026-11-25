@@ -84,6 +84,11 @@ struct EffectState {
 
 void effect_reset(EffectState* st, uint32_t seed);
 
+// BULBS' white sparks: every kBulbSparkEveryMs (on the clock), kBulbSparks random positions, kBulbSparkGapMs apart,
+// each lit kBulbSparkMs at 100 % of both whites.
+const uint32_t kBulbSparkEveryMs = 20000, kBulbSparkGapMs = 150, kBulbSparkMs = 10;
+const int kBulbSparks = 3;
+
 // Paints `count` positions (relative to the effect's range) for time now_ms into out. wrap: the positions form
 // a closed ring (moving things go round instead of starting over).
 void effect_render(const EffectSpec& spec, EffectState* st, int count, bool wrap, uint32_t now_ms,

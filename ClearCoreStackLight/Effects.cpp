@@ -724,9 +724,12 @@ void effect_render(const EffectSpec& sp, EffectState* st, int n, bool wrap, uint
       // Old-style holiday bulbs, two positions each, in the fat C7/C9 colours (red, orange, yellow, green, blue,
       // purple). Every bulb holds its colour, then eases into the next one of the cycle, each at its own moment, so
       // colours drift along the string in soft waves with nothing stepping: a bulb changes colour every 4 s
-      // (SLOW 8 s, FAST 2 s). The colours come from the effect, not from options.
+      // (SLOW 8 s, FAST 2 s). The colours come from the effect, not from options. The dimmer dims the bulbs only:
+      // every 20 s (on the clock) kBulbSparks random positions flash both whites at 100 % for 10 ms each,
+      // kBulbSparkGapMs apart. Each flash is drawn on at least one frame, however late the frame comes.
       static const float kBulb[6][3] = {{255, 0, 0},   {255, 56, 0}, {255, 128, 0},
                                         {0, 255, 0},   {0, 0, 255},  {128, 0, 255}};
+      const float dim = (float)sp.level / 1000.0f;
       for (int p = 0; p < n; p++) {
         const int b = p / 2;
         const float u = t * 0.25f * sf + (float)b * 0.37f;
@@ -736,10 +739,32 @@ void effect_render(const EffectSpec& sp, EffectState* st, int n, bool wrap, uint
         const float* a = kBulb[(i + b) % 6];
         const float* z = kBulb[(i + b + 1) % 6];
         Px x;
-        x.add5(a[0] + (z[0] - a[0]) * k, a[1] + (z[1] - a[1]) * k, a[2] + (z[2] - a[2]) * k, 0, 0);
+        x.add5((a[0] + (z[0] - a[0]) * k) * dim, (a[1] + (z[1] - a[1]) * k) * dim, (a[2] + (z[2] - a[2]) * k) * dim,
+               0, 0);
         x.store(out[p]);
       }
-      break;
+      // v[0]: the 20 s window the sparks belong to, v[1..kBulbSparks]: their positions, v[7]: bits of sparks drawn.
+      const int32_t window = (int32_t)(now / kBulbSparkEveryMs);
+      if (!st->started) {  // no burst for the window the look started in
+        st->started = true;
+        st->v[0] = window;
+        st->v[7] = (1 << kBulbSparks) - 1;
+      } else if (window != st->v[0]) {
+        st->v[0] = window;
+        st->v[7] = 0;
+        for (int s = 1; s <= kBulbSparks; s++) st->v[s] = (int32_t)(rnd(st) % (uint32_t)n);
+      }
+      for (int s = 0; s < kBulbSparks; s++) {
+        const uint32_t at = (uint32_t)window * kBulbSparkEveryMs + (uint32_t)s * kBulbSparkGapMs;
+        if (now < at) continue;
+        const bool fresh = now - at < kBulbSparkMs, owed = !(st->v[7] & (1 << s));
+        if (!fresh && !owed) continue;
+        st->v[7] |= 1 << s;
+        const int p = st->v[1 + s] < n ? st->v[1 + s] : n - 1;
+        out[p][0] = out[p][1] = out[p][2] = 0;
+        out[p][3] = out[p][4] = 255;
+      }
+      return;  // dimmed above, so the sparks stay at 100 %
     }
 
     case kWipeFx: {

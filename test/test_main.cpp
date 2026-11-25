@@ -565,8 +565,8 @@ static void test_effects() {
     CHECK(changed > 0);
   }
   {
-    // BULBS: no step anywhere (every channel moves at most 12 of 255 per 20 ms frame), and over 30 s every bulb
-    // shows several colours while its two positions stay the same colour.
+    // BULBS: no step anywhere in the bulbs (every colour channel moves at most 12 of 255 per 20 ms frame, sparks
+    // aside), and over 30 s every bulb shows several colours while its two positions stay the same colour.
     CHECK(parse_command("STRIP[0-40]=BULBS", 17, &st, err, sizeof err) && st.fx[0].id == kBulbsFx);
     effect_reset(&es, 1);
     uint8_t prev[60][kEffectChannels] = {};
@@ -575,9 +575,10 @@ static void test_effects() {
     for (uint32_t ms = 0; ms <= 30000; ms += 20) {
       effect_render(st.fx[0], &es, 41, false, ms, out);
       for (int p = 0; p < 41; p++) {
-        for (int c = 0; c < kEffectChannels; c++) {
-          if (ms) worst = abs(out[p][c] - prev[p][c]) > worst ? abs(out[p][c] - prev[p][c]) : worst;
-          if (p % 2 == 0 && p + 1 < 41) CHECK(out[p][c] == out[p + 1][c]);
+        const bool spark = out[p][3] || prev[p][3];
+        for (int c = 0; c < 3; c++) {
+          if (ms && !spark) worst = abs(out[p][c] - prev[p][c]) > worst ? abs(out[p][c] - prev[p][c]) : worst;
+          if (p % 2 == 0 && p + 1 < 41 && !out[p][3] && !out[p + 1][3]) CHECK(out[p][c] == out[p + 1][c]);
         }
         if (out[p][0] == 0 && out[p][1] == 0 && out[p][2] == 255) seen[p / 2] |= 1;  // blue
         if (out[p][0] == 255 && out[p][1] == 0 && out[p][2] == 0) seen[p / 2] |= 2;   // red
@@ -588,6 +589,30 @@ static void test_effects() {
     if (worst > 12 || colours < 21) fprintf(stderr, "BULBS: worst step %d, bulbs seen red and blue %d\n", worst, colours);
     CHECK(worst <= 12);
     CHECK(colours == 21);
+  }
+  {
+    // BULBS sparks: dimmed bulbs, but every 20 s kBulbSparks flashes of both whites at 100 %, each 10 ms (2 ms
+    // frames) or, when frames come late, exactly one frame; none in the first window.
+    CHECK(parse_command("PIX[0-40]=BULBS,8", 17, &st, err, sizeof err) && st.fx[0].id == kBulbsFx && st.fx[0].level == 80);
+    for (uint32_t step : {2u, 40u, 400u}) {
+      effect_reset(&es, 7);
+      int frames = 0, bright = 0;
+      for (uint32_t ms = 5000; ms < 65000; ms += step) {
+        effect_render(st.fx[0], &es, 41, false, ms, out);
+        for (int p = 0; p < 41; p++) {
+          if (out[p][3]) {
+            CHECK(out[p][3] == 255 && out[p][4] == 255 && out[p][0] == 0 && out[p][1] == 0 && out[p][2] == 0);
+            frames++;
+          }
+          for (int c = 0; c < 3; c++) bright = out[p][c] > bright ? out[p][c] : bright;
+        }
+      }
+      // windows at 20, 40 and 60 s
+      const int want = step == 2 ? 3 * kBulbSparks * 5 : 3 * kBulbSparks;
+      if (frames != want) fprintf(stderr, "BULBS sparks at %u ms frames: %d lit frames, want %d\n", step, frames, want);
+      CHECK(frames == want);
+      CHECK(bright > 0 && bright <= 21);  // 8 % of 255
+    }
   }
   // Colours and speeds; describe round-trips.
   CHECK(parse_command("STRIP=LASER,GREEN", 17, &st, err, sizeof err) && st.fx[0].ncolors == 1 && st.fx[0].color[0][1] == 1000);
