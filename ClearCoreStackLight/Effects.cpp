@@ -25,7 +25,7 @@ const Named kEffects[] = {
     {"TWINKLE", kTwinkleFx},    {"FIREPLACE", kFireplaceFx}, {"LAKE", kLakeFx},          {"RAMP", kRampFx},
     {"PULSE", kPulseFx},        {"WIGWAG", kWigwagFx},      {"QUAD", kQuadFx},          {"BEACON", kBeaconFx},
     {"HAZARD", kHazardFx},      {"LIGHT", kLightFx},        {"DAYLIGHT", kDaylightFx},  {"NEUTRAL", kNeutralFx},
-    {"WARMLIGHT", kWarmLightFx},
+    {"WARMLIGHT", kWarmLightFx}, {"BULBS", kBulbsFx},
 };
 
 struct NamedColor {
@@ -715,6 +715,28 @@ void effect_render(const EffectSpec& sp, EffectState* st, int n, bool wrap, uint
       for (int p = 0; p < n; p++) {
         Px x;
         x.add(((p + step) % 3 == 0) ? c1 : c2, 1.0f);
+        x.store(out[p]);
+      }
+      break;
+    }
+
+    case kBulbsFx: {
+      // Old-style holiday bulbs, two positions each, in the fat C7/C9 colours (red, orange, yellow, green, blue,
+      // purple). Every bulb holds its colour, then eases into the next one of the cycle, each at its own moment, so
+      // colours drift along the string in soft waves with nothing stepping: a bulb changes colour every 4 s
+      // (SLOW 8 s, FAST 2 s). The colours come from the effect, not from options.
+      static const float kBulb[6][3] = {{255, 0, 0},   {255, 56, 0}, {255, 128, 0},
+                                        {0, 255, 0},   {0, 0, 255},  {128, 0, 255}};
+      for (int p = 0; p < n; p++) {
+        const int b = p / 2;
+        const float u = t * 0.25f * sf + (float)b * 0.37f;
+        const int i = (int)u;
+        float k = clampf((u - (float)i - 0.55f) / 0.45f, 0.0f, 1.0f);  // hold 55 %, fade 45 %
+        k = k * k * (3.0f - 2.0f * k);                                  // eased at both ends
+        const float* a = kBulb[(i + b) % 6];
+        const float* z = kBulb[(i + b + 1) % 6];
+        Px x;
+        x.add5(a[0] + (z[0] - a[0]) * k, a[1] + (z[1] - a[1]) * k, a[2] + (z[2] - a[2]) * k, 0, 0);
         x.store(out[p]);
       }
       break;

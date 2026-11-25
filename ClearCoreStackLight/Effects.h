@@ -30,7 +30,7 @@ enum EffectId : uint8_t {
   // lasers and party
   kLaserFx, kLasersFx, kScannerFx, kDiscoFx, kStrobeFx, kPoliceFx, kConfettiFx, kSparkleFx,
   // colour motion
-  kRainbowFx, kPlasmaFx, kCometFx, kTheaterFx, kWipeFx, kMatrixFx,
+  kRainbowFx, kPlasmaFx, kCometFx, kTheaterFx, kBulbsFx, kWipeFx, kMatrixFx,
   // calm
   kBreatheFx, kHeartbeatFx, kTwinkleFx, kFireplaceFx, kLakeFx, kRampFx, kPulseFx,
   // warning lights

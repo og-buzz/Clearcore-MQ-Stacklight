@@ -52,7 +52,7 @@
 
 namespace {
 
-const char* const kVersion = "2.7.0";
+const char* const kVersion = "2.8.0";
 const char* const kSettingsFile = "settings.ini";
 const char* const kBackupFile = "settings.bak";  // the previous settings.ini, written by "set" and "unset"
 const uint32_t kNetRetryMs = 10000;

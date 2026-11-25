@@ -564,6 +564,31 @@ static void test_effects() {
     CHECK(lit > 0);
     CHECK(changed > 0);
   }
+  {
+    // BULBS: no step anywhere (every channel moves at most 12 of 255 per 20 ms frame), and over 30 s every bulb
+    // shows several colours while its two positions stay the same colour.
+    CHECK(parse_command("STRIP[0-40]=BULBS", 17, &st, err, sizeof err) && st.fx[0].id == kBulbsFx);
+    effect_reset(&es, 1);
+    uint8_t prev[60][kEffectChannels] = {};
+    int worst = 0, colours = 0;
+    uint8_t seen[21] = {};
+    for (uint32_t ms = 0; ms <= 30000; ms += 20) {
+      effect_render(st.fx[0], &es, 41, false, ms, out);
+      for (int p = 0; p < 41; p++) {
+        for (int c = 0; c < kEffectChannels; c++) {
+          if (ms) worst = abs(out[p][c] - prev[p][c]) > worst ? abs(out[p][c] - prev[p][c]) : worst;
+          if (p % 2 == 0 && p + 1 < 41) CHECK(out[p][c] == out[p + 1][c]);
+        }
+        if (out[p][0] == 0 && out[p][1] == 0 && out[p][2] == 255) seen[p / 2] |= 1;  // blue
+        if (out[p][0] == 255 && out[p][1] == 0 && out[p][2] == 0) seen[p / 2] |= 2;   // red
+      }
+      memcpy(prev, out, sizeof prev);
+    }
+    for (int b = 0; b < 21; b++) colours += seen[b] == 3;
+    if (worst > 12 || colours < 21) fprintf(stderr, "BULBS: worst step %d, bulbs seen red and blue %d\n", worst, colours);
+    CHECK(worst <= 12);
+    CHECK(colours == 21);
+  }
   // Colours and speeds; describe round-trips.
   CHECK(parse_command("STRIP=LASER,GREEN", 17, &st, err, sizeof err) && st.fx[0].ncolors == 1 && st.fx[0].color[0][1] == 1000);
   const char* two = "STRIP[0-9]=TWINKLE,SLOW,WARM,0/0/10";
