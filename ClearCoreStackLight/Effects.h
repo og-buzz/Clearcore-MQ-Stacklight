@@ -86,8 +86,12 @@ void effect_reset(EffectState* st, uint32_t seed);
 
 // BULBS' white sparks: every kBulbSparkEveryMs (on the clock), kBulbSparks random positions, kBulbSparkGapMs apart,
 // each lit kBulbSparkMs at 100 % of both whites.
-const uint32_t kBulbSparkEveryMs = 20000, kBulbSparkGapMs = 150, kBulbSparkMs = 10;
-const int kBulbSparks = 3;
+const uint32_t kBulbSparkEveryMs = 20000, kBulbSparkGapMs = 120, kBulbSparkMs = 10;
+const int kBulbSparks = 6;
+// BULBS' snowflake: the first kBulbFlakeFirstMs after the look starts, then every kBulbFlakeGapMs plus up to as much
+// again at random; kBulbFlakeRate positions a second; cool white at kBulbFlakeLevel of 255.
+const uint32_t kBulbFlakeFirstMs = 8000, kBulbFlakeGapMs = 30000;
+const float kBulbFlakeRate = 5.0f, kBulbFlakeLevel = 150.0f;
 
 // Paints `count` positions (relative to the effect's range) for time now_ms into out. wrap: the positions form
 // a closed ring (moving things go round instead of starting over).

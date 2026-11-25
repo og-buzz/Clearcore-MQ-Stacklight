@@ -147,7 +147,7 @@ starts from what is showing, and the same command again (a retained resend after
 | | `PLASMA` | Psychedelic interference colours | – |
 | | `COMET` | A comet with a fading tail, again and again (on a ring, round) | cyan-white |
 | | `THEATER` | Marching marquee lights | amber, off |
-| | `BULBS` | Old-style holiday bulbs, two positions each, in red, orange, yellow, green, blue and purple: each holds its colour, then eases into the next, at its own moment, so colours drift along the string in soft waves; 4 s a change (SLOW 8, FAST 2); the colours are fixed, `STRIP=BULBS,10` dims the bulbs. Every 20 s three random positions flash both whites at 100 % for 10 ms each, 150 ms apart (not dimmed). `PIX[0-40]=BULBS` runs along the strand instead of repeating on every leg | – |
+| | `BULBS` | Old-style holiday bulbs, two positions each, in red, orange, yellow, green, blue and purple: each holds its colour, then eases into the next, at its own moment, so colours drift along the string in soft waves; 4 s a change (SLOW 8, FAST 2); the colours are fixed, `STRIP=BULBS,10` dims the bulbs. Every 20 s six random positions flash both whites at 100 % for 10 ms each, 120 ms apart, and every 30-60 s a snowflake (soft cool white with a short trail) drifts from the end of the range to its start in about 8 s; neither is dimmed. `PIX[0-40]=BULBS` runs along the strand instead of repeating on every leg | – |
 | | `WIPE` | Fill from the start, hold, empty, hold | blue, off |
 | | `MATRIX` | Green code rain with white-hot heads | green |
 | Calm | `BREATHE` | A slow fade in and out, 4 s | soft blue |

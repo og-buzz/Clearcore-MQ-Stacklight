@@ -726,7 +726,8 @@ void effect_render(const EffectSpec& sp, EffectState* st, int n, bool wrap, uint
       // colours drift along the string in soft waves with nothing stepping: a bulb changes colour every 4 s
       // (SLOW 8 s, FAST 2 s). The colours come from the effect, not from options. The dimmer dims the bulbs only:
       // every 20 s (on the clock) kBulbSparks random positions flash both whites at 100 % for 10 ms each,
-      // kBulbSparkGapMs apart. Each flash is drawn on at least one frame, however late the frame comes.
+      // kBulbSparkGapMs apart, each drawn on at least one frame however late the frame comes; now and then a
+      // snowflake drifts down the range.
       static const float kBulb[6][3] = {{255, 0, 0},   {255, 56, 0}, {255, 128, 0},
                                         {0, 255, 0},   {0, 0, 255},  {128, 0, 255}};
       const float dim = (float)sp.level / 1000.0f;
@@ -743,24 +744,57 @@ void effect_render(const EffectSpec& sp, EffectState* st, int n, bool wrap, uint
                0, 0);
         x.store(out[p]);
       }
-      // v[0]: the 20 s window the sparks belong to, v[1..kBulbSparks]: their positions, v[7]: bits of sparks drawn.
+      // The snowflake: now and then (kBulbFlakeGapMs apart, plus up to as much again at random) a soft cool-white
+      // flake with a short trail drifts from the last position to the first at about kBulbFlakeRate positions a
+      // second, swaying a little. Not dimmed. v[2]: when the next one starts, v[3]: when this one started (-1: none).
+      if (!st->started) {
+        st->v[2] = (int32_t)(now + kBulbFlakeFirstMs);
+        st->v[3] = -1;
+      }
+      if (st->v[3] < 0 && (int32_t)(now - (uint32_t)st->v[2]) >= 0) {
+        st->v[3] = (int32_t)now;
+        st->v[2] = (int32_t)(now + kBulbFlakeGapMs + rnd(st) % kBulbFlakeGapMs);
+      }
+      if (st->v[3] >= 0) {
+        const float age = (float)(now - (uint32_t)st->v[3]) / 1000.0f;
+        // eased sway: a little faster and slower along the way, never backwards
+        const float x = (float)(n - 1) + 1.5f - age * kBulbFlakeRate - 1.2f * sinf(age * 2.1f);
+        if (x < -4.0f) {
+          st->v[3] = -1;
+        } else {
+          for (int p = 0; p < n; p++) {
+            const float d = (float)p - x;  // > 0: above the flake, where its trail is
+            float k = expf(-d * d / 0.45f);
+            if (d > 0.0f) k += 0.35f * expf(-d / 1.2f);
+            if (k < 0.01f) continue;
+            k = clampf(k, 0.0f, 1.0f);
+            const int cool = out[p][4] + (int)(kBulbFlakeLevel * k), warm = out[p][3] + (int)(0.25f * kBulbFlakeLevel * k);
+            out[p][4] = to8((float)cool);
+            out[p][3] = to8((float)warm);
+            out[p][2] = to8((float)out[p][2] + 0.12f * kBulbFlakeLevel * k);  // a touch of icy blue
+          }
+        }
+      }
+      // The sparks: every 20 s (on the clock) kBulbSparks positions from a hash of the window, kBulbSparkGapMs apart.
+      // v[0]: the window, v[1]: bits of the sparks drawn in it, v[4]: the seed of their positions.
       const int32_t window = (int32_t)(now / kBulbSparkEveryMs);
       if (!st->started) {  // no burst for the window the look started in
         st->started = true;
         st->v[0] = window;
-        st->v[7] = (1 << kBulbSparks) - 1;
+        st->v[1] = (1 << kBulbSparks) - 1;
       } else if (window != st->v[0]) {
         st->v[0] = window;
-        st->v[7] = 0;
-        for (int s = 1; s <= kBulbSparks; s++) st->v[s] = (int32_t)(rnd(st) % (uint32_t)n);
+        st->v[1] = 0;
+        st->v[4] = (int32_t)(rnd(st) & 0xFFFF);  // this window's positions
       }
       for (int s = 0; s < kBulbSparks; s++) {
         const uint32_t at = (uint32_t)window * kBulbSparkEveryMs + (uint32_t)s * kBulbSparkGapMs;
         if (now < at) continue;
-        const bool fresh = now - at < kBulbSparkMs, owed = !(st->v[7] & (1 << s));
+        const bool fresh = now - at < kBulbSparkMs, owed = !(st->v[1] & (1 << s));
         if (!fresh && !owed) continue;
-        st->v[7] |= 1 << s;
-        const int p = st->v[1 + s] < n ? st->v[1 + s] : n - 1;
+        st->v[1] |= 1 << s;
+        int p = (int)(hash2(st->v[4], s) * (float)n);
+        if (p >= n) p = n - 1;
         out[p][0] = out[p][1] = out[p][2] = 0;
         out[p][3] = out[p][4] = 255;
       }

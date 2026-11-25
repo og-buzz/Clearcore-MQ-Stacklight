@@ -592,27 +592,57 @@ static void test_effects() {
   }
   {
     // BULBS sparks: dimmed bulbs, but every 20 s kBulbSparks flashes of both whites at 100 %, each 10 ms (2 ms
-    // frames) or, when frames come late, exactly one frame; none in the first window.
+    // frames) or, when frames come late, at least one frame; none in the first window.
     CHECK(parse_command("PIX[0-40]=BULBS,8", 17, &st, err, sizeof err) && st.fx[0].id == kBulbsFx && st.fx[0].level == 80);
     for (uint32_t step : {2u, 40u, 400u}) {
       effect_reset(&es, 7);
-      int frames = 0, bright = 0;
+      int frames = 0, draws = 0, bright = 0;
       for (uint32_t ms = 5000; ms < 65000; ms += step) {
         effect_render(st.fx[0], &es, 41, false, ms, out);
+        int lit = 0;
         for (int p = 0; p < 41; p++) {
-          if (out[p][3]) {
-            CHECK(out[p][3] == 255 && out[p][4] == 255 && out[p][0] == 0 && out[p][1] == 0 && out[p][2] == 0);
-            frames++;
+          if (out[p][3] == 255 && out[p][4] == 255) {
+            CHECK(out[p][0] == 0 && out[p][1] == 0 && out[p][2] == 0);
+            lit++;
+          } else if (!out[p][3] && !out[p][4]) {
+            for (int c = 0; c < 3; c++) bright = out[p][c] > bright ? out[p][c] : bright;
           }
-          for (int c = 0; c < 3; c++) bright = out[p][c] > bright ? out[p][c] : bright;
         }
+        frames += lit > 0;
+        draws += lit;
       }
-      // windows at 20, 40 and 60 s
-      const int want = step == 2 ? 3 * kBulbSparks * 5 : 3 * kBulbSparks;
-      if (frames != want) fprintf(stderr, "BULBS sparks at %u ms frames: %d lit frames, want %d\n", step, frames, want);
+      // windows at 20, 40 and 60 s; at 400 ms frames the sparks of a window land on 2 frames
+      const int want = step == 2 ? 3 * kBulbSparks * 5 : step == 40 ? 3 * kBulbSparks : 3 * 2;
+      if (frames != want) fprintf(stderr, "BULBS sparks at %u ms frames: %d frames, want %d\n", step, frames, want);
       CHECK(frames == want);
+      CHECK(draws <= (step == 2 ? 3 * kBulbSparks * 5 : 3 * kBulbSparks));
       CHECK(bright > 0 && bright <= 21);  // 8 % of 255
     }
+  }
+  {
+    // BULBS snowflake: the first one about kBulbFlakeFirstMs in, then more; each drifts from the last position to
+    // the first, never back up, and leaves no trace.
+    CHECK(parse_command("PIX[0-40]=BULBS,8", 17, &st, err, sizeof err));
+    effect_reset(&es, 3);
+    int flakes = 0, last_head = -1, first_seen = -1;
+    bool moving_up = false;
+    for (uint32_t ms = 1000; ms < 200000; ms += 20) {
+      effect_render(st.fx[0], &es, 41, false, ms, out);
+      int head = -1, best = 0;
+      for (int p = 0; p < 41; p++)
+        if (out[p][4] > best && out[p][4] < 255) best = out[p][4], head = p;  // brightest cool white, not a spark
+      if (best < 60) head = -1;
+      if (head >= 0 && last_head < 0) {
+        flakes++;
+        if (first_seen < 0) first_seen = (int)ms;
+      }
+      if (head >= 0 && last_head >= 0 && head > last_head) moving_up = true;
+      last_head = head;
+    }
+    if (flakes < 3 || moving_up) fprintf(stderr, "BULBS flakes %d, first at %d ms, moving up %d\n", flakes, first_seen, moving_up);
+    CHECK(flakes >= 3 && flakes <= 7);  // 200 s: one at ~9 s, then every 30..60 s
+    CHECK(first_seen >= 9000 && first_seen < 11000);
+    CHECK(!moving_up);
   }
   // Colours and speeds; describe round-trips.
   CHECK(parse_command("STRIP=LASER,GREEN", 17, &st, err, sizeof err) && st.fx[0].ncolors == 1 && st.fx[0].color[0][1] == 1000);
