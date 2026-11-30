@@ -289,4 +289,24 @@ size_t strip_encode_raw(const uint8_t* bytes, int n, int pixels, const StripTimi
   return len;
 }
 
+void net_pixel_color(NetState state, uint32_t now, uint32_t last_activity, bool any_activity, uint8_t out[kStripChannels]) {
+  static const uint8_t kOff[kStripChannels] = {0, 0, 0, 0, 0}, kRed[kStripChannels] = {10, 0, 0, 0, 0},
+                       kAmber[kStripChannels] = {10, 4, 0, 0, 0}, kGreen[kStripChannels] = {0, 10, 0, 0, 0},
+                       kFlash[kStripChannels] = {40, 16, 0, 0, 0};
+  const uint8_t* c = kOff;
+  switch (state) {
+    case kNetOff: c = kOff; break;
+    case kNetNoLink: c = kRed; break;
+    case kNetNoIp: c = kAmber; break;
+    case kNetNoBroker: c = (now / 1000) % 2 == 0 ? kAmber : kOff; break;
+    case kNetConnected: c = any_activity && now - last_activity < kNetFlashMs ? kFlash : kGreen; break;
+  }
+  memcpy(out, c, kStripChannels);
+}
+
+void strip_put_pixel(uint8_t* frame, int pixel, const uint8_t c[kStripChannels], const uint8_t order[3]) {
+  if (pixel < 0 || pixel >= kStripMaxPixels) return;
+  put(frame + (size_t)pixel * kStripChannels, c, order);
+}
+
 }  // namespace sl

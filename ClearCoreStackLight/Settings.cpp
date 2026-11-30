@@ -86,6 +86,7 @@ void defaults(Settings* s) {
   s->strip_port = kNoStrip;  // no strip until configured: a COM port may have other hardware on it
   s->strip_pixels = 0;
   s->strip_timing = 4;  // verified on BTF's WS2805 strip (see Strip.h)
+  s->net_pixel = -1;
   strcpy(s->strip_layout, "line");
   for (uint8_t i = 0; i < 3; i++) s->strip_order[i] = i;  // R G B, as the WS2805 datasheet says
   s->timing = {350, 150, 750, 250};
@@ -241,6 +242,17 @@ bool apply_line(Settings* s, const char* line, char* err, size_t err_cap) {
       order[i] = (uint8_t)c;
     }
     memcpy(s->strip_order, order, 3);
+    return true;
+  }
+  if (!strcmp(key, "net_pixel")) {
+    char up[8];
+    size_t n = strlen(value);
+    if (n < sizeof up) {
+      for (size_t i = 0; i <= n; i++) up[i] = (char)toupper((unsigned char)value[i]);
+      if (!strcmp(up, "NONE") || up[0] == '\0') return s->net_pixel = -1, true;
+    }
+    if (!parse_uint(value, kStripMaxPixels - 1, &u)) return fail(err, err_cap, "must be a pixel 0..299 or none", key), false;
+    s->net_pixel = (int16_t)u;
     return true;
   }
   if (!strcmp(key, "strip_timing")) {

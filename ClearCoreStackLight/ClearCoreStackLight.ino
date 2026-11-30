@@ -52,7 +52,7 @@
 
 namespace {
 
-const char* const kVersion = "2.8.0";
+const char* const kVersion = "2.9.0";
 const char* const kSettingsFile = "settings.ini";
 const char* const kBackupFile = "settings.bak";  // the previous settings.ini, written by "set" and "unset"
 const uint32_t kNetRetryMs = 10000;
@@ -121,6 +121,8 @@ sl::Settings check_cfg;  // a copy to try a setting on before saving it (set, co
 EthernetClient eth;
 PubSubClient mqtt(eth);
 bool net_up = false;
+uint32_t net_activity_ms = 0;  // the last MQTT message in or out, for the network pixel
+bool net_activity_seen = false;
 uint32_t next_net_try = 0, next_mqtt_try = 0, mqtt_backoff = kMqttBackoffMinMs, subscribed_at = 0;
 // PubSubClient waits this long for CONNACK and for each byte of a packet (default 15 s); with the DNS lookup
 // (2 s) and the TCP connect below, a connect stays at about 7 s, under the watchdog's 8 s early warning.
@@ -386,6 +388,9 @@ void setup_pins() {
 }
 
 void strip_clock(const sl::StripTiming& t);
+sl::NetState net_state();  // network and MQTT, below
+void note_net_activity();
+bool net_publish(const char* topic, const char* payload, bool retained);
 
 // The library turns on the SERCOM's hardware slave select (CTRLB.MSSEN), which spaces characters apart. The
 // strip has no SS and needs bytes back to back, so switch it off. CTRLB can only be written while disabled.
@@ -488,6 +493,11 @@ void strip_tick() {
   } else {
     sl::strip_render(light, cfg.timing, now, strip_map, cfg.strip_order, &strip_fx, n, strip_pix);
     if (sl::transition_running(&transition, now)) sl::transition_strip(&transition, now, strip_map, n, strip_pix);
+    if (cfg.net_pixel >= 0 && cfg.net_pixel < n) {  // the network pixel, over every look
+      uint8_t c[sl::kStripChannels];
+      sl::net_pixel_color(net_state(), now, net_activity_ms, net_activity_seen, c);
+      sl::strip_put_pixel(strip_pix, cfg.net_pixel, c, cfg.strip_order);
+    }
   }
   bool changed = !strip_sent_once || memcmp(strip_pix, strip_last, bytes) != 0;
   if (!changed && now - strip_last_send < kStripRefreshMs) return;
@@ -514,7 +524,7 @@ void update_light() {
 }
 
 void publish_event(const char* text) {
-  if (mqtt.connected()) mqtt.publish(t_event, text, false);
+  if (mqtt.connected()) net_publish(t_event, text, false);
 }
 
 // Starts the fade into a new look from what the light shows now: the outputs' duty and the strip's last frame.
@@ -584,7 +594,7 @@ bool update_settings_file(const char* const keys[], const char* const values[], 
 // a DISCONNECT the broker publishes the Last Will, the same retained "offline", so subscribers see no change.
 void reboot_now() {
   step_long(sl::kStepReboot);
-  if (mqtt_enabled && mqtt.connected()) mqtt.publish(t_status, "offline", true);
+  if (mqtt_enabled && mqtt.connected()) net_publish(t_status, "offline", true);
   const uint32_t start = millis();
   while (millis() - start < 300) {  // lets the publish and the last log line go out
     if (mqtt_enabled) Ethernet.maintain();  // only once setup() brought Ethernet up
@@ -670,6 +680,7 @@ void config_message(const char* text) {
 }
 
 void on_message(char* topic, byte* payload, unsigned int length) {
+  note_net_activity();
   static char text[1024];
   if (length >= sizeof text) {
     log_line("mqtt: message on %s too long (%u bytes); ignored", topic, length);
@@ -715,7 +726,7 @@ void on_message(char* topic, byte* payload, unsigned int length) {
     if (length == 0) return;  // our own clearing of a retained reset
     // A reset message delivered right after subscribing is a retained one from the past: clear it.
     bool stale = millis() - subscribed_at < kStaleResetWindowMs;
-    mqtt.publish(t_reset, "", true);
+    net_publish(t_reset, "", true);
     if (stale || strcmp(text, "RESET") != 0) {
       log_line("mqtt: ignored %s reset message '%s'", stale ? "retained" : "unknown", text);
       return;
@@ -737,7 +748,7 @@ void try_mqtt() {
   const bool connected = mqtt.connect(id, user, pass, t_status, 1, true, "offline");
   step_long(sl::kStepMqttConnect);
   if (connected) {
-    mqtt.publish(t_status, "online", true);
+    net_publish(t_status, "online", true);
     mqtt.subscribe(t_command, 1);
     mqtt.subscribe(t_scene, 1);
     if (cfg.allow_reset) mqtt.subscribe(t_reset, 1);
@@ -764,6 +775,24 @@ void try_mqtt() {
 }
 
 bool link_up() { return EthernetMgr.PhyLinkActive(); }
+
+void note_net_activity() {
+  net_activity_ms = millis();
+  net_activity_seen = true;
+}
+
+// Every publish goes through here, so the network pixel flashes for it.
+bool net_publish(const char* topic, const char* payload, bool retained) {
+  note_net_activity();
+  return mqtt.publish(topic, payload, retained);
+}
+
+sl::NetState net_state() {
+  if (!mqtt_enabled) return sl::kNetOff;
+  if (!link_up()) return sl::kNetNoLink;
+  if (!net_up) return sl::kNetNoIp;
+  return mqtt.connected() ? sl::kNetConnected : sl::kNetNoBroker;
+}
 
 void network_tick() {
   static bool reported_link = true;
@@ -834,6 +863,10 @@ void print_status() {
              (unsigned long)strip_frames);
   } else {
     log_line("strip: none");
+  }
+  if (cfg.net_pixel >= 0) {
+    static const char* const kNetNames[] = {"off (MQTT disabled)", "no link", "no address", "no broker", "connected"};
+    log_line("net pixel: %d, %s", cfg.net_pixel, kNetNames[net_state()]);
   }
   if (cfg.transition_ms) {
     char sparkle[8];

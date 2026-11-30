@@ -572,24 +572,31 @@ static void test_effects() {
     effect_reset(&es, 1);
     uint8_t prev[60][kEffectChannels] = {};
     int worst = 0, colours = 0;
-    uint8_t seen[21] = {};
+    uint8_t seen[41] = {};
+    int same_as_next = 0, compared = 0;
     for (uint32_t ms = 0; ms <= 30000; ms += 20) {
       effect_render(st.fx[0], &es, 41, false, ms, out);
       for (int p = 0; p < 41; p++) {
         const bool spark = out[p][3] || prev[p][3];
         for (int c = 0; c < 3; c++) {
           if (ms && !spark) worst = abs(out[p][c] - prev[p][c]) > worst ? abs(out[p][c] - prev[p][c]) : worst;
-          if (ms < 7000 && p % 2 == 0 && p + 1 < 41) CHECK(out[p][c] == out[p + 1][c]);  // before the first flake
         }
-        if (out[p][0] == 0 && out[p][1] == 0 && out[p][2] == 255) seen[p / 2] |= 1;  // blue
-        if (out[p][0] == 255 && out[p][1] == 0 && out[p][2] == 0) seen[p / 2] |= 2;   // red
+        if (out[p][0] == 0 && out[p][1] == 0 && out[p][2] == 255) seen[p] |= 1;  // blue
+        if (out[p][0] == 255 && out[p][1] == 0 && out[p][2] == 0) seen[p] |= 2;   // red
+        if (ms < 7000 && p + 1 < 41) {  // before the first flake
+          compared++;
+          same_as_next += !memcmp(out[p], out[p + 1], 3);
+        }
       }
       memcpy(prev, out, sizeof prev);
     }
-    for (int b = 0; b < 21; b++) colours += seen[b] == 3;
-    if (worst > 12 || colours < 21) fprintf(stderr, "BULBS: worst step %d, bulbs seen red and blue %d\n", worst, colours);
+    for (int b = 0; b < 41; b++) colours += seen[b] == 3;
+    if (worst > 12 || colours < 41 || same_as_next * 5 > compared)
+      fprintf(stderr, "BULBS: worst step %d, bulbs seen red and blue %d, same as the next %d of %d\n", worst, colours,
+              same_as_next, compared);
     CHECK(worst <= 12);
-    CHECK(colours == 21);
+    CHECK(colours == 41);
+    CHECK(same_as_next * 5 <= compared);  // one-pixel bulbs: neighbours mostly differ
   }
   {
     // BULBS draws no sparks: over 60 s at 2 ms frames, both whites never reach 255 (the flake peaks at 150).
@@ -698,6 +705,38 @@ static void test_effects() {
       CHECK(tinted_after >= 15);  // a trail of random colours the length of the leg
       CHECK(tinted_later == 0);   // faded back into the bulbs
     }
+  }
+  {
+    // The network pixel: red without a link, amber without an address, amber blinking without a broker, green when
+    // connected with a short amber flash per MQTT message; it lands in wire order; net_pixel parses and validates.
+    uint8_t c[kStripChannels];
+    net_pixel_color(kNetOff, 0, 0, false, c);
+    CHECK(c[0] == 0 && c[1] == 0 && c[2] == 0);
+    net_pixel_color(kNetNoLink, 0, 0, false, c);
+    CHECK(c[0] > 0 && c[1] == 0 && c[2] == 0);
+    net_pixel_color(kNetNoIp, 1500, 0, false, c);
+    CHECK(c[0] > c[1] && c[1] > 0);
+    net_pixel_color(kNetNoBroker, 500, 0, false, c);
+    CHECK(c[0] > 0);
+    net_pixel_color(kNetNoBroker, 1500, 0, false, c);
+    CHECK(c[0] == 0 && c[1] == 0);
+    net_pixel_color(kNetConnected, 5000, 0, false, c);
+    CHECK(c[0] == 0 && c[1] > 0);
+    net_pixel_color(kNetConnected, 5000, 4980, true, c);  // 20 ms after a message
+    CHECK(c[0] > c[1] && c[0] >= 30);
+    net_pixel_color(kNetConnected, 5000 + kNetFlashMs, 5000, true, c);
+    CHECK(c[0] == 0 && c[1] > 0);
+    uint8_t frame[3 * kStripChannels] = {};
+    const uint8_t grb[3] = {1, 0, 2}, green[kStripChannels] = {0, 10, 0, 0, 0};
+    strip_put_pixel(frame, 1, green, grb);
+    CHECK(frame[5] == 10 && frame[6] == 0 && frame[0] == 0 && frame[10] == 0);
+    static Settings s;
+    defaults(&s);
+    CHECK(s.net_pixel == -1);
+    CHECK(apply_line(&s, "net_pixel=39", err, sizeof err) && s.net_pixel == 39);
+    CHECK(apply_line(&s, "net_pixel=none", err, sizeof err) && s.net_pixel == -1);
+    CHECK(!apply_line(&s, "net_pixel=300", err, sizeof err));
+    CHECK(!apply_line(&s, "net_pixel=x", err, sizeof err));
   }
   // Colours and speeds; describe round-trips.
   CHECK(parse_command("STRIP=LASER,GREEN", 17, &st, err, sizeof err) && st.fx[0].ncolors == 1 && st.fx[0].color[0][1] == 1000);

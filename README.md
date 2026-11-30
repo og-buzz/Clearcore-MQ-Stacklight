@@ -120,6 +120,15 @@ The new look is live during the fade, so a pulsing or blinking look already move
 starts from what is showing, and the same command again (a retained resend after a reconnect) doesn't fade.
 `transition=0` switches at once, as before 2.7.
 
+## Network pixel
+
+`net_pixel=<pixel>` in `settings.ini` (a physical pixel, or `none`, the default) gives the light a network light of
+its own, drawn over every look from the light's own state, so it shows even with no command, broker or publisher.
+Like an Ethernet jack's LEDs: dim green while connected to the broker, with a 40 ms amber flash on every MQTT message
+in or out; amber blinking (1 s on, 1 s off) with an IP address but no broker; steady amber with a link but no
+address yet; dim red with no link. The jack's own LEDs are driven by the Ethernet chip, so this follows what the
+sketch sees: the link, DHCP and its MQTT traffic. `status` on the USB console prints the pixel and its state.
+
 ## Strip effects
 
 | Group | Effect | Look | Colours (defaults) |
@@ -147,7 +156,7 @@ starts from what is showing, and the same command again (a retained resend after
 | | `PLASMA` | Psychedelic interference colours | – |
 | | `COMET` | A comet with a fading tail, again and again (on a ring, round) | cyan-white |
 | | `THEATER` | Marching marquee lights | amber, off |
-| | `BULBS` | Old-style holiday bulbs, two positions each, in red, orange, yellow, green, blue and purple: each holds its colour, then eases into the next, at its own moment, so colours drift along the string in soft waves; 2 s a change (SLOW 4, FAST 1); the colours are fixed, `STRIP=BULBS,10` dims the bulbs. Every 30-60 s a snowflake, one smooth cool-white pixel (not dimmed), falls under gravity straight down one leg of the layout (one that reaches at least 3/4 of the way up) to position 0 in about 2 s, and every position it passes turns a random colour that fades back into its bulb over 1.5 s. As `PIX[0-40]=BULBS` the bulbs run along the strand, not repeated on every leg, while the snow still follows `strip_layout` | – |
+| | `BULBS` | Old-style holiday bulbs, one position each, in red, orange, yellow, green, blue and purple: each holds its colour, then eases into the next, at its own moment, so colours drift along the string in soft waves; 2 s a change (SLOW 4, FAST 1); the colours are fixed, `STRIP=BULBS,10` dims the bulbs. Every 30-60 s a snowflake, one smooth cool-white pixel (not dimmed), falls under gravity straight down one leg of the layout (one that reaches at least 3/4 of the way up) to position 0 in about 2 s, and every position it passes turns a random colour that fades back into its bulb over 1.5 s. As `PIX[0-40]=BULBS` the bulbs run along the strand, not repeated on every leg, while the snow still follows `strip_layout` | – |
 | | `WIPE` | Fill from the start, hold, empty, hold | blue, off |
 | | `MATRIX` | Green code rain with white-hot heads | green |
 | Calm | `BREATHE` | A slow fade in and out, 4 s | soft blue |

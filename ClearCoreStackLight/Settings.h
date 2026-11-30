@@ -48,6 +48,7 @@ struct Settings {
   uint8_t strip_timing;        // signal timing, 0..kStripTimings-1 (see Strip.h)
   uint8_t strip_order[3];      // colour sent in each of the first three byte positions: 0 red, 1 green, 2 blue
   char strip_layout[64];       // line, ring, fold or a pixel map (see Strip.h Layout)
+  int16_t net_pixel;           // physical pixel showing the network state (see Strip.h NetState), -1 = none
   Timing timing;
   uint16_t transition_ms;      // a change of look fades in over this long, 0 = at once (see Transition.h)
   uint16_t transition_sparkle; // the sparkles' brightest channel during a transition, tenths of a percent; 0 = none

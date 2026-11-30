@@ -91,6 +91,19 @@ void strip_render(const State& s, const Timing& t, uint32_t now_ms, const Layout
 // (strip_frame_bytes(pixels, t) bytes).
 void strip_encode(const uint8_t* pixel_bytes, int pixels, const StripTiming& t, uint8_t* out);
 
+// The network pixel (net_pixel in settings.ini): one physical pixel the light draws last, over every look, from its
+// own state, so it shows even with no command, broker or status-master. Like an Ethernet jack's LEDs: dim green =
+// connected to the broker, with an amber flash (kNetFlashMs) on every MQTT message in or out; amber blinking (1 s
+// on, 1 s off) = an IP address but no broker; steady amber = a link but no address yet; dim red = no link.
+enum NetState : uint8_t { kNetOff, kNetNoLink, kNetNoIp, kNetNoBroker, kNetConnected };
+const uint32_t kNetFlashMs = 40;
+// The pixel's channels (red, green, blue, warm, cool; 0..255) at now_ms; last_activity_ms is the last MQTT message,
+// any_activity false while there has been none.
+void net_pixel_color(NetState state, uint32_t now_ms, uint32_t last_activity_ms, bool any_activity,
+                     uint8_t out[kStripChannels]);
+// Writes one pixel's channels into a rendered frame (strip_render's output) in wire order.
+void strip_put_pixel(uint8_t* frame, int pixel, const uint8_t c[kStripChannels], const uint8_t order[3]);
+
 // Writes one frame with every pixel set to `color` into out (strip_frame_bytes(pixels, t) bytes).
 void strip_encode_solid(const uint8_t color[kStripChannels], int pixels, const StripTiming& t, uint8_t* out);
 

@@ -721,7 +721,7 @@ void effect_render(const EffectSpec& sp, EffectState* st, int n, bool wrap, uint
     }
 
     case kBulbsFx: {
-      // Old-style holiday bulbs, two positions each, in the fat C7/C9 colours (red, orange, yellow, green, blue,
+      // Old-style holiday bulbs, one position each, in the fat C7/C9 colours (red, orange, yellow, green, blue,
       // purple). Every bulb holds its colour, then eases into the next one of the cycle, each at its own moment, so
       // colours drift along the string in soft waves with nothing stepping: a bulb changes colour every 2 s
       // (SLOW 4 s, FAST 1 s). The colours come from the effect, not from options. The dimmer dims the bulbs only.
@@ -733,7 +733,7 @@ void effect_render(const EffectSpec& sp, EffectState* st, int n, bool wrap, uint
       // Tints: t[p] = 1 while position p fades from the random hue b[p], a[p] = the 20 ms tick it started on.
       const uint32_t tick = now / 20, tint_ticks = kBulbTintMs / 20;
       for (int p = 0; p < n; p++) {
-        const int b = p / 2;
+        const int b = p;
         const float u = t * 0.5f * sf + (float)b * 0.37f;
         const int i = (int)u;
         float k = clampf((u - (float)i - 0.55f) / 0.45f, 0.0f, 1.0f);  // hold 55 %, fade 45 %
