@@ -566,8 +566,8 @@ static void test_effects() {
     CHECK(changed > 0);
   }
   {
-    // BULBS: no step anywhere in the bulbs (every colour channel moves at most 12 of 255 per 20 ms frame, sparks
-    // aside), and over 30 s every bulb shows several colours while its two positions stay the same colour.
+    // BULBS: no step anywhere in the bulbs (every colour channel moves at most 12 of 255 per 20 ms frame, the
+    // snowflake aside), and over 30 s every bulb shows several colours while its two positions stay the same colour.
     CHECK(parse_command("STRIP[0-40]=BULBS", 17, &st, err, sizeof err) && st.fx[0].id == kBulbsFx);
     effect_reset(&es, 1);
     uint8_t prev[60][kEffectChannels] = {};
@@ -592,33 +592,20 @@ static void test_effects() {
     CHECK(colours == 21);
   }
   {
-    // BULBS sparks: dimmed bulbs, but every 20 s kBulbSparks flashes of both whites at 100 %, each 10 ms (2 ms
-    // frames) or, when frames come late, at least one frame; none in the first window.
+    // BULBS draws no sparks: over 60 s at 2 ms frames, both whites never reach 255 (the flake peaks at 150).
     CHECK(parse_command("PIX[0-40]=BULBS,8", 17, &st, err, sizeof err) && st.fx[0].id == kBulbsFx && st.fx[0].level == 80);
-    for (uint32_t step : {2u, 40u, 400u}) {
-      effect_reset(&es, 7);
-      int frames = 0, draws = 0, bright = 0;
-      for (uint32_t ms = 5000; ms < 65000; ms += step) {
-        effect_render(st.fx[0], &es, 41, false, ms, out);
-        int lit = 0;
-        for (int p = 0; p < 41; p++) {
-          if (out[p][3] == 255 && out[p][4] == 255) {
-            CHECK(out[p][0] == 0 && out[p][1] == 0 && out[p][2] == 0);
-            lit++;
-          } else if (!out[p][3] && !out[p][4]) {
-            for (int c = 0; c < 3; c++) bright = out[p][c] > bright ? out[p][c] : bright;
-          }
-        }
-        frames += lit > 0;
-        draws += lit;
+    effect_reset(&es, 7);
+    int sparks = 0, bright = 0;
+    for (uint32_t ms = 5000; ms < 65000; ms += 2) {
+      effect_render(st.fx[0], &es, 41, false, ms, out);
+      for (int p = 0; p < 41; p++) {
+        sparks += out[p][3] == 255 || out[p][4] == 255;
+        if (!out[p][3] && !out[p][4])
+          for (int c = 0; c < 3; c++) bright = out[p][c] > bright ? out[p][c] : bright;
       }
-      // windows at 20, 40 and 60 s; at 400 ms frames the sparks of a window land on 2 frames
-      const int want = step == 2 ? 3 * kBulbSparks * 5 : step == 40 ? 3 * kBulbSparks : 3 * 2;
-      if (frames != want) fprintf(stderr, "BULBS sparks at %u ms frames: %d frames, want %d\n", step, frames, want);
-      CHECK(frames == want);
-      CHECK(draws <= (step == 2 ? 3 * kBulbSparks * 5 : 3 * kBulbSparks));
-      CHECK(bright > 0 && bright <= 21);  // 8 % of 255
     }
+    CHECK(sparks == 0);
+    CHECK(bright > 0 && bright <= 21);  // 8 % of 255
   }
   {
     // BULBS snowflake, without geometry (position = index): the first one about kBulbFlakeFirstMs in, then more;
@@ -653,55 +640,64 @@ static void test_effects() {
     CHECK(at_mid - at_top > at_bottom - at_mid);  // the top half takes longer: it accelerates
   }
   {
-    // BULBS snowflake on the HQ strip's layout (two legs side by side, 0-19 and 38-20, and a stub 39-40): it falls
-    // toward position 0 on both legs' terms, slanting from one leg to the other, never on the stub; every position
-    // it passes turns a random colour for kBulbTintMs.
+    // BULBS snowflake on a folded strip's layout (two legs side by side, 0-19 and 38-20, and a stub 39-40): one smooth
+    // pixel falling straight down one leg toward position 0, never on the stub, at most two pixels lit (adjacent,
+    // their light summing to the flake's), and every position it passes turns a random colour for kBulbTintMs.
     static Layout L;
     CHECK(layout_parse("0-19|38-20|39-40", 41, &L, err, sizeof err));
     CHECK(L.leg[0] == 0 && L.leg[19] == 0 && L.leg[20] == 1 && L.leg[38] == 1 && L.leg[39] == 2 && L.pos[38] == 0);
     CHECK(parse_command("PIX[0-40]=BULBS,8", 17, &st, err, sizeof err));
-    effect_reset(&es, 5);
-    float first_share = -1, last_share = -1;
-    int last_height = 99, tinted_after = -1, tinted_later = -1, stub = 0;
-    bool rising = false;
-    uint32_t ended = 0;
-    for (uint32_t ms = 1000; ms < 20000; ms += 10) {
-      effect_render(st.fx[0], &es, 41, false, ms, out, L.pos, L.leg);
-      float leg0 = 0, leg1 = 0;
-      int height = -1, best = 0;
-      for (int p = 0; p < 41; p++) {
-        if (out[p][4] == 255) continue;  // a spark
-        if (L.leg[p] == 0) leg0 += out[p][4];
-        if (L.leg[p] == 1) leg1 += out[p][4];
-        if (L.leg[p] == 2) stub += out[p][4];
-        if (out[p][4] > best) best = out[p][4], height = L.pos[p];
+    for (uint32_t seed : {5u, 6u, 11u, 12u}) {
+      effect_reset(&es, seed);
+      int leg_seen = -1, two_legs = 0, wide = 0, apart = 0, stub = 0, uneven = 0, frames = 0;
+      int tinted_after = -1, tinted_later = -1;
+      float last_height = 99;
+      bool rising = false;
+      uint32_t ended = 0;
+      for (uint32_t ms = 1000; ms < 16000; ms += 10) {
+        effect_render(st.fx[0], &es, 41, false, ms, out, L.pos, L.leg);
+        int lit = 0, first = -1, last = -1, sum = 0;
+        float height = 0;
+        for (int p = 0; p < 41; p++) {
+          if (!out[p][4]) continue;
+          if (L.leg[p] == 2) stub++;
+          if (leg_seen < 0) leg_seen = L.leg[p];
+          if (L.leg[p] != leg_seen) two_legs++;
+          lit++;
+          sum += out[p][4];
+          height += L.pos[p] * out[p][4];
+          if (first < 0) first = L.pos[p];
+          last = L.pos[p];
+        }
+        if (lit) {
+          frames++;
+          wide += lit > 2;
+          apart += lit == 2 && abs(first - last) != 1;
+          uneven += lit == 2 && (sum < 147 || sum > 152);  // shared light adds up to the flake's 150
+          height /= (float)sum;
+          if (height > last_height + 0.01f) rising = true;
+          last_height = height;
+        } else if (frames && !ended) {
+          ended = ms;
+          tinted_after = 0;
+          for (int p = 0; p < 41; p++) tinted_after += es.t[p] != 0;
+        }
+        if (ended && ms == ended + 2000) {
+          tinted_later = 0;
+          for (int p = 0; p < 41; p++) tinted_later += es.t[p] != 0;
+        }
       }
-      if (best >= 40) {
-        const float share = leg0 / (leg0 + leg1);
-        if (first_share < 0) first_share = share;
-        last_share = share;
-        if (height > last_height) rising = true;
-        last_height = height;
-      } else if (first_share >= 0 && !ended) {
-        ended = ms;
-        tinted_after = 0;
-        for (int p = 0; p < 41; p++) tinted_after += es.t[p] != 0;
-      }
-      if (ended && ms == ended + 2000) {
-        tinted_later = 0;
-        for (int p = 0; p < 41; p++) tinted_later += es.t[p] != 0;
-      }
+      if (!frames || rising || stub || two_legs || wide || apart || uneven || tinted_after < 15 || tinted_later != 0)
+        fprintf(stderr, "BULBS snow (seed %u): frames %d rising %d stub %d two legs %d wide %d apart %d uneven %d, "
+                "tinted %d then %d\n", seed, frames, rising, stub, two_legs, wide, apart, uneven, tinted_after,
+                tinted_later);
+      CHECK(frames > 0);
+      CHECK(!rising);
+      CHECK(stub == 0 && two_legs == 0);  // straight down one leg
+      CHECK(wide == 0 && apart == 0 && uneven == 0);  // one smooth pixel
+      CHECK(tinted_after >= 15);  // a trail of random colours the length of the leg
+      CHECK(tinted_later == 0);   // faded back into the bulbs
     }
-    if (rising || stub || !(first_share > 0.8f || first_share < 0.2f) || fabsf(first_share - last_share) < 0.6f ||
-        tinted_after < 10 || tinted_later != 0)
-      fprintf(stderr, "BULBS snow on legs: rising %d, stub %d, share %.2f -> %.2f, tinted %d then %d\n", rising, stub,
-              first_share, last_share, tinted_after, tinted_later);
-    CHECK(!rising);
-    CHECK(stub == 0);
-    CHECK(first_share > 0.8f || first_share < 0.2f);   // starts on one leg
-    CHECK(fabsf(first_share - last_share) >= 0.6f);    // and ends mostly on the other
-    CHECK(tinted_after >= 10);                         // a trail of random colours
-    CHECK(tinted_later == 0);                          // faded back into the bulbs
   }
   // Colours and speeds; describe round-trips.
   CHECK(parse_command("STRIP=LASER,GREEN", 17, &st, err, sizeof err) && st.fx[0].ncolors == 1 && st.fx[0].color[0][1] == 1000);

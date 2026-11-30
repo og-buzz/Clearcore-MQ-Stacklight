@@ -84,14 +84,11 @@ struct EffectState {
 
 void effect_reset(EffectState* st, uint32_t seed);
 
-// BULBS' white sparks: every kBulbSparkEveryMs (on the clock), kBulbSparks random positions, kBulbSparkGapMs apart,
-// each lit kBulbSparkMs at 100 % of both whites.
-const uint32_t kBulbSparkEveryMs = 20000, kBulbSparkGapMs = 120, kBulbSparkMs = 10;
-const int kBulbSparks = 6;
 // BULBS' snowflake: the first kBulbFlakeFirstMs after the look starts, then every kBulbFlakeGapMs plus up to as much
-// again at random. It falls from the top position to position 0 under kBulbFlakeGravity (positions/s²), drifting
-// from one leg across to another, cool white at kBulbFlakeLevel of 255. Every position it passes turns a random
-// colour that fades back into its bulb over kBulbTintMs.
+// again at random. A single smooth pixel (its light shared between the two positions either side of it), it falls
+// straight down one leg, from the top position to position 0, under kBulbFlakeGravity (positions/s²), cool white at
+// kBulbFlakeLevel of 255. Every position it passes turns a random colour that fades back into its bulb over
+// kBulbTintMs.
 const uint32_t kBulbFlakeFirstMs = 8000, kBulbFlakeGapMs = 30000, kBulbTintMs = 1500;
 const float kBulbFlakeGravity = 10.0f, kBulbFlakeLevel = 150.0f;
 
